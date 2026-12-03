@@ -74,9 +74,18 @@ func (e *Executor) executeCmd(cmd *exec.Cmd, timeout time.Duration) (string, err
 	cmd.Stdout = &output
 	cmd.Stderr = &stderr
 
+	// Place the command in its own process group or job object so that a timeout
+	// kills the command together with any processes it spawned.
+	pg, err := startProcessGroup(cmd)
+	if err != nil {
+		return "", errors.Wrapf(err, "failed to execute: %v %v, output %s, stderr %s",
+			cmd.Path, cmd.Args, output.String(), stderr.String())
+	}
+	defer pg.close()
+
 	errChan := make(chan error, 1)
 	go func() {
-		errChan <- cmd.Run()
+		errChan <- cmd.Wait()
 	}()
 
 	select {
@@ -86,6 +95,10 @@ func (e *Executor) executeCmd(cmd *exec.Cmd, timeout time.Duration) (string, err
 				cmd.Path, cmd.Args, output.String(), stderr.String())
 		}
 	case <-ctx.Done():
+		// Kill the process group/tree; otherwise the command would keep running
+		// (and consuming resources) after the timeout error is returned.
+		// The Wait in the goroutine above reaps the process once it exits.
+		pg.kill(cmd)
 		return "", errors.Errorf("timeout executing: %v %v", cmd.Path, cmd.Args)
 	}
 

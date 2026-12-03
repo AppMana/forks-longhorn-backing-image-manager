@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -33,6 +35,11 @@ type service struct {
 const (
 	VirtualHostedStyle = "VIRTUAL_HOSTED_STYLE"
 
+	// AWSSignAcceptEncoding controls whether `Accept-Encoding` is included in the
+	// SigV4 SignedHeaders set. Set it to "false" for an endpoint that is reached
+	// through a proxy which alters the header in transit.
+	AWSSignAcceptEncoding = "AWS_SIGN_ACCEPT_ENCODING"
+
 	// AWSRetryMaxAttempts is the default maximum number of retry attempts for a single API operation that fails with a retryable error.
 	AWSRetryMaxAttempts = 5
 	// AWSRetryMaximumAttempts maximum number attempts that should be made.
@@ -43,7 +50,59 @@ const (
 	// InvalidRequestErrorMsg is the error message returned by S3 Compatible services when the authorization mechanism is not supported,
 	// which can be caused by using AWS Signature Version 2 for signing requests to AWS S3 regions that require AWS Signature Version 4.
 	InvalidRequestErrorMsg = "The authorization mechanism you have provided is not supported. Please use AWS4-HMAC-SHA256."
+
+	// maxSinglePutObjectSize is the maximum object size (5 GiB) that S3 (and S3-compatible
+	// providers) allow to be uploaded via a single PutObject request. Used by
+	// PutObjectAsSinglePart to fail fast with a clear error instead of letting the
+	// request reach S3 and come back as a raw EntityTooLarge error.
+	// https://docs.aws.amazon.com/AmazonS3/latest/userguide/upload-objects.html
+	maxSinglePutObjectSize int64 = 5 * 1024 * 1024 * 1024
 )
+
+// warnInvalidSignAcceptEncoding keeps the warning for a malformed
+// AWS_SIGN_ACCEPT_ENCODING value out of the per-request path.
+var warnInvalidSignAcceptEncoding sync.Once
+
+// ignoreAcceptEncodingSigning reports whether `Accept-Encoding` must be excluded
+// from the SigV4 SignedHeaders set for the given endpoint.
+//
+// aws-sdk-go-v2 sends `Accept-Encoding: identity` and, unlike v1, includes
+// `accept-encoding` in SignedHeaders. Anything that alters the header between
+// the client and the endpoint therefore breaks signature verification at the
+// endpoint with SignatureDoesNotMatch.
+// (https://github.com/aws/aws-sdk-go-v2/issues/1816 and https://github.com/rclone/rclone/issues/6670)
+//
+// Google Cloud Storage always alters the header (it appends gzip(gfe)), so it is
+// detected by endpoint and never depends on the user setting. A reverse proxy or
+// a CDN in front of an S3-compatible endpoint does the same thing (Cloudflare
+// replaces the value with "gzip, br" by design) but cannot be detected from the
+// endpoint. AWS_SIGN_ACCEPT_ENCODING=false lets the user exclude the header for
+// those endpoints. It defaults to true, which keeps the existing behavior.
+func ignoreAcceptEncodingSigning(endpoints string) bool {
+	if strings.Contains(endpoints, "storage.googleapis.com") {
+		return true
+	}
+
+	// The value comes from a Secret, which commonly carries a trailing newline.
+	value := strings.TrimSpace(os.Getenv(AWSSignAcceptEncoding))
+	if value == "" {
+		return false
+	}
+
+	sign, err := strconv.ParseBool(value)
+	if err != nil {
+		// Warn once rather than per request, because a new client is built for
+		// every S3 operation. Without this the user sees the same
+		// SignatureDoesNotMatch failure the setting is meant to fix, with no
+		// indication that the value was rejected.
+		warnInvalidSignAcceptEncoding.Do(func() {
+			log.Warnf("Invalid %v value %q, expecting a boolean. Keeping Accept-Encoding in the request signature.",
+				AWSSignAcceptEncoding, value)
+		})
+		return false
+	}
+	return !sign
+}
 
 func newService(u *url.URL) (*service, error) {
 	s := service{}
@@ -111,12 +170,10 @@ func (s *service) newInstance(ctx context.Context, retryBackoff bool) (*s3.Clien
 				so.MaxBackoff = AWSRetryMaximumBackoff
 			})
 		}
-		// Google Cloud Storage alters the `Accept-Encoding` header (GCS might changes the header on its way to GCS by appending gzip(gfe) as accepted encoding),
-		// which causing signature mismatches and breaks the v2 request signature verification.
-		// (https://github.com/aws/aws-sdk-go-v2/issues/1816 and https://github.com/rclone/rclone/issues/6670)
-		// `Accept-Encoding` is added as one of the SignedHeaders in v2 but it is not used in v1.
-		// Remove `Accept-Encoding` from SignedHeaders is added as a workaround to make the v2 signature compatible with GCS.
-		if strings.Contains(endpoints, "storage.googleapis.com") {
+		// Remove `Accept-Encoding` from SignedHeaders for endpoints that alter it in
+		// transit. ignoreSigningHeaders restores the header after signing, so the
+		// request on the wire is unchanged.
+		if ignoreAcceptEncodingSigning(endpoints) {
 			ignoreSigningHeaders(o, []string{"Accept-Encoding"})
 		}
 	}), nil
@@ -203,7 +260,19 @@ func (s *service) PutObject(ctx context.Context, key string, reader io.ReadSeeke
 	defer s.Close()
 
 	// Use the AWS S3 uploader which handles signing correctly
-	uploader := manager.NewUploader(svc)
+	// manager.NewUploader defaults RequestChecksumCalculation to
+	// aws.RequestChecksumCalculationWhenSupported, independent of the
+	// RequestChecksumCalculation set on the underlying s3.Client. That default
+	// makes the uploader always add a CRC32 trailing checksum for multipart
+	// uploads, which forces the request body to use aws-chunked content
+	// encoding. Some S3-compatible providers (e.g. OCI) don't support
+	// aws-chunked and reject the request with "NotImplemented: AWS chunked
+	// encoding is not supported". Align the uploader with the client's
+	// WhenRequired setting so checksums (and aws-chunked encoding) are only
+	// used when required.
+	uploader := manager.NewUploader(svc, func(u *manager.Uploader) {
+		u.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
+	})
 
 	// Ensure reader is at the beginning
 	if _, err := reader.Seek(0, io.SeekStart); err != nil {
@@ -228,6 +297,42 @@ func (s *service) PutObject(ctx context.Context, key string, reader io.ReadSeeke
 		return errors.Wrapf(parseAwsError(err), "failed to put object: %v", key)
 	}
 	return nil
+}
+
+// PutObjectAsSinglePart uploads an object using a single PutObject request,
+// bypassing the manager.Uploader (which switches to a multipart upload path
+// whenever the payload exceeds the SDK's default 5 MiB PartSize).
+//
+// This is the safe path for backup metadata (e.g. backup_*.cfg, volume.cfg)
+// whose size grows with the number of blocks in a backup and can therefore
+// cross the 5 MiB threshold on large volumes. Some S3-interop providers
+// (e.g. Google Cloud Storage) reject the resulting multipart request path
+// with SignatureDoesNotMatch, even though a plain PutObject request of the
+// same object succeeds. A single PutObject request supports objects up to
+// 5 GiB, which is well above any metadata blob written here.
+func (s *service) PutObjectAsSinglePart(ctx context.Context, key string, reader io.ReadSeeker) error {
+	size, err := reader.Seek(0, io.SeekEnd)
+	if err != nil {
+		return errors.Wrapf(err, "failed to determine size of object: %v", key)
+	}
+	if size > maxSinglePutObjectSize {
+		// This is not expected to happen for backup metadata or data blocks, but
+		// fail fast with a clear, actionable error instead of an opaque
+		// EntityTooLarge response from S3 if it ever does.
+		return fmt.Errorf("failed to put object: %v: object size %v bytes exceeds the %v byte limit of a single PutObject request",
+			key, size, maxSinglePutObjectSize)
+	}
+	if _, err := reader.Seek(0, io.SeekStart); err != nil {
+		return errors.Wrapf(err, "failed to seek reader to offset 0")
+	}
+
+	svc, err := s.newInstance(ctx, true)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+
+	return s.PutObjectSinglePart(ctx, svc, key, reader)
 }
 
 // PutObjectSinglePart is a fallback method for PutObject when the error message contains InvalidRequestErrorMsg, which indicates that the S3-Compatible services do not support AWS Signature Version 4 and the request should be signed with AWS Signature Version 2.

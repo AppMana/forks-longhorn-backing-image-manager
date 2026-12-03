@@ -365,11 +365,8 @@ var redactedMarker = redact.RedactableString(redact.RedactedMarker()).StripMarke
 func ReportError(err error) (eventID string) {
 	event, extraDetails := BuildSentryReport(err)
 
-	if event.Contexts == nil {
-		event.Contexts = make(map[string]sentry.Context)
-	}
 	for extraKey, extraValue := range extraDetails {
-		event.Contexts[extraKey] = sentry.Context{"value": extraValue}
+		event.Extra[extraKey] = extraValue
 	}
 
 	// Avoid leaking the machine's hostname by injecting the literal "<redacted>".
