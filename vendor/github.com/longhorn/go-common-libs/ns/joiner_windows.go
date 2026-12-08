@@ -21,4 +21,12 @@ var NewJoiner NewJoinerFunc = newJoiner
 
 func newJoiner(string, time.Duration) (JoinerInterface, error) { return &JoinerDescriptor{}, nil }
 
-func RunFunc(fn func() (interface{}, error), _ time.Duration) (interface{}, error) { return fn() }
+// RunFunc runs the given function through NewJoiner, as on Linux, so tests can
+// substitute the joiner.
+func RunFunc(fn func() (interface{}, error), timeout time.Duration) (interface{}, error) {
+	joiner, err := NewJoiner("", timeout)
+	if err != nil {
+		return nil, err
+	}
+	return joiner.Run(fn)
+}

@@ -367,7 +367,7 @@ github.com/longhorn/backupstore/s3
 github.com/longhorn/backupstore/types
 github.com/longhorn/backupstore/util
 github.com/longhorn/backupstore/vfs
-# github.com/longhorn/go-common-libs v0.0.0-20261023023359-4e90b601fcb9 => github.com/AppMana/forks-go-common-libs v0.0.0-20261208034015-f19a94c91e0c
+# github.com/longhorn/go-common-libs v0.0.0-20261023023359-4e90b601fcb9 => github.com/AppMana/forks-go-common-libs v0.0.0-20261208040227-a51db8e63511
 ## explicit; go 1.26.0
 github.com/longhorn/go-common-libs/backingimage
 github.com/longhorn/go-common-libs/backup
@@ -664,5 +664,5 @@ k8s.io/utils/keymutex
 ## explicit; go 1.23
 sigs.k8s.io/json
 sigs.k8s.io/json/internal/golang/encoding/json
-# github.com/longhorn/go-common-libs => github.com/AppMana/forks-go-common-libs v0.0.0-20261208034015-f19a94c91e0c
+# github.com/longhorn/go-common-libs => github.com/AppMana/forks-go-common-libs v0.0.0-20261208040227-a51db8e63511
 # github.com/longhorn/sparse-tools => github.com/AppMana/forks-sparse-tools v0.0.0-20261207165224-8ee1d8de7a8e
