@@ -141,7 +141,7 @@ func (local *syncLocal) processSegment(segment FileInterval) error {
 }
 
 func (local *syncLocal) syncHoleInterval(holeInterval Interval) error {
-	fiemap := NewFiemapFile(local.targetFileIo.GetFile())
+	fiemap := local.targetFileIo.GetFieMap()
 	err := fiemap.PunchHole(holeInterval.Begin, holeInterval.Len())
 	if err != nil {
 		return errors.Wrapf(err, "failed to punch hole interval %+v", holeInterval)

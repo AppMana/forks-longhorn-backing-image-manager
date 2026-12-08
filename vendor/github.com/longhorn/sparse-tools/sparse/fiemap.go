@@ -70,6 +70,11 @@ func NewFiemapFile(f *os.File) *FiemapFile {
 	return &FiemapFile{f}
 }
 
+// newPlainFiemapFile is a file that is not a layer; FIEMAP serves both.
+func newPlainFiemapFile(f *os.File) *FiemapFile {
+	return NewFiemapFile(f)
+}
+
 // Fiemap : call FIEMAP ioctl
 func (f FiemapFile) Fiemap(size uint32) (uint32, []Extent, syscall.Errno) {
 	extents := make([]Extent, size+1)
@@ -115,4 +120,23 @@ func (f FiemapFile) Fallocate(offset int64, length int64) error {
 // PunchHole : punch hole using fallocate
 func (f FiemapFile) PunchHole(offset int64, length int64) error {
 	return syscall.Fallocate(int(f.Fd()), FALLOC_FL_KEEP_SIZE|FALLOC_FL_PUNCH_HOLE, offset, length)
+}
+
+func (f *FiemapFile) writeAt(data []byte, offset int64) (int, error) {
+	return f.File.WriteAt(data, offset)
+}
+
+// RecoverAllocation is a no-op on Linux, where the file system records each
+// layer's blocks.
+func (f *FiemapFile) RecoverAllocation() error {
+	return nil
+}
+
+func (f *FiemapFile) closeFile() error {
+	return f.File.Close()
+}
+
+// Close closes the file and what the FiemapFile holds open for it.
+func (f *FiemapFile) Close() error {
+	return f.closeFile()
 }

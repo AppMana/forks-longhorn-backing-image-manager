@@ -30,8 +30,11 @@ type FileIoProcessor interface {
 	Stat() (os.FileInfo, error)
 }
 
+// BufferedFileIoProcessor is a file that is not a layer, such as a replica's
+// .img.meta; layers are DirectFileIoProcessors.
 type BufferedFileIoProcessor struct {
 	*FiemapFile
+	readOnly bool
 }
 
 func NewBufferedFileIoProcessor(name string, flag int, perm os.FileMode, isCreate ...bool) (*BufferedFileIoProcessor, error) {
@@ -45,11 +48,15 @@ func NewBufferedFileIoProcessor(name string, flag int, perm os.FileMode, isCreat
 		return nil, err
 	}
 
-	return &BufferedFileIoProcessor{NewFiemapFile(file)}, nil
+	return &BufferedFileIoProcessor{FiemapFile: newPlainFiemapFile(file), readOnly: flag&(os.O_WRONLY|os.O_RDWR) == 0}, nil
 }
 
 func NewBufferedFileIoProcessorByFP(fp *os.File) *BufferedFileIoProcessor {
-	return &BufferedFileIoProcessor{NewFiemapFile(fp)}
+	return &BufferedFileIoProcessor{FiemapFile: newPlainFiemapFile(fp)}
+}
+
+func (file *BufferedFileIoProcessor) WriteAt(data []byte, offset int64) (int, error) {
+	return file.writeAt(data, offset)
 }
 
 func (file *BufferedFileIoProcessor) UnmapAt(length uint32, offset int64) (int, error) {
@@ -76,11 +83,18 @@ func (file *BufferedFileIoProcessor) Size() (int64, error) {
 	return info.Size(), nil
 }
 
+// Close flushes a file opened for writing and always closes it: a handle left
+// open keeps Windows from renaming or removing the file.
 func (file *BufferedFileIoProcessor) Close() error {
-	if err := file.Sync(); err != nil {
-		return err
+	var syncErr error
+	if !file.readOnly {
+		syncErr = file.Sync()
 	}
-	return file.File.Close()
+	return errors.Join(syncErr, file.closeFile())
+}
+
+func (file *DirectFileIoProcessor) Close() error {
+	return file.closeFile()
 }
 
 type DirectFileIoProcessor struct {
@@ -124,12 +138,12 @@ func (file *DirectFileIoProcessor) ReadAt(data []byte, offset int64) (int, error
 // Use AllocateAligned to avoid extra data buffer copy
 func (file *DirectFileIoProcessor) WriteAt(data []byte, offset int64) (int, error) {
 	if alignmentShift(data) == 0 {
-		return file.File.WriteAt(data, offset)
+		return file.writeAt(data, offset)
 	}
 	// Write unaligned
 	buf := AllocateAligned(len(data))
 	copy(buf, data)
-	n, err := file.File.WriteAt(buf, offset)
+	n, err := file.writeAt(buf, offset)
 	return n, err
 }
 

@@ -81,7 +81,7 @@ func prune(parentFileIo, childFileIo FileIoProcessor, fileSize int64, ops FileHa
 		return errors.Wrapf(err, "failed to retrieve file layout for file %v", childFileIo.Name())
 	}
 
-	parentFiemap := NewFiemapFile(parentFileIo.GetFile())
+	parentFiemap := parentFileIo.GetFieMap()
 
 	processSegment := func(segment FileInterval) error {
 		if segment.Kind == SparseData {
