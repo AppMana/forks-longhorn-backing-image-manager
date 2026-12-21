@@ -3,7 +3,7 @@ package backupbackingimage
 import (
 	"fmt"
 	"net/url"
-	"path/filepath"
+	pathpkg "path"
 	"strings"
 
 	"github.com/cockroachdb/errors"
@@ -62,11 +62,11 @@ func backingImageExists(driver backupstore.BackupStoreDriver, backingImageName s
 func getBackingImageFilePath(backingImageName string) string {
 	backingImagePath := getBackingImagePath(backingImageName)
 	backingImageCfg := BackingImageConfigFile
-	return filepath.Join(backingImagePath, backingImageCfg)
+	return pathpkg.Join(backingImagePath, backingImageCfg)
 }
 
 func getBackingImagePath(backingImageName string) string {
-	return filepath.Join(backupstore.GetBackupstoreBase(), BackingImageDirectory, BackingImageDirectory, backingImageName) + "/"
+	return pathpkg.Join(backupstore.GetBackupstoreBase(), BackingImageDirectory, BackingImageDirectory, backingImageName) + "/"
 }
 
 func saveBackingImageConfig(driver backupstore.BackupStoreDriver, backupBackingImage *BackupBackingImage) error {
@@ -105,14 +105,14 @@ func getTotalBackupBlockCounts(mappings *common.Mappings) (int64, error) {
 func getBackingImageBlockFilePath(checksum string) string {
 	blockSubDirLayer1 := checksum[0:BackingImageBlockSeparateLayer1]
 	blockSubDirLayer2 := checksum[BackingImageBlockSeparateLayer1:BackingImageBlockSeparateLayer2]
-	path := filepath.Join(getBackingImageBlockPath(), blockSubDirLayer1, blockSubDirLayer2)
+	path := pathpkg.Join(getBackingImageBlockPath(), blockSubDirLayer1, blockSubDirLayer2)
 	fileName := checksum + BlkSuffix
 
-	return filepath.Join(path, fileName)
+	return pathpkg.Join(path, fileName)
 }
 
 func getBackingImageBlockPath() string {
-	return filepath.Join(backupstore.GetBackupstoreBase(), BackingImageDirectory, BlocksDirectory) + "/"
+	return pathpkg.Join(backupstore.GetBackupstoreBase(), BackingImageDirectory, BlocksDirectory) + "/"
 }
 
 func EncodeBackupBackingImageURL(backingImageName, destURL string) string {
@@ -156,7 +156,7 @@ func DecodeBackupBackingImageURL(backupURL string) (string, string, error) {
 
 func GetAllBackupBackingImageNames(driver backupstore.BackupStoreDriver) ([]string, error) {
 	result := []string{}
-	backingImageConfigBase := filepath.Join(backupstore.GetBackupstoreBase(), BackingImageDirectory, BackingImageDirectory) + "/"
+	backingImageConfigBase := pathpkg.Join(backupstore.GetBackupstoreBase(), BackingImageDirectory, BackingImageDirectory) + "/"
 	nameList, err := driver.List(backingImageConfigBase)
 	if err != nil {
 		return result, nil
@@ -173,13 +173,13 @@ func getAllBlockNames(driver backupstore.BackupStoreDriver) ([]string, error) {
 		return names, nil
 	}
 	for _, lv1 := range lv1Dirs {
-		lv1Path := filepath.Join(blockPathBase, lv1)
+		lv1Path := pathpkg.Join(blockPathBase, lv1)
 		lv2Dirs, err := driver.List(lv1Path)
 		if err != nil {
 			return nil, err
 		}
 		for _, lv2 := range lv2Dirs {
-			lv2Path := filepath.Join(lv1Path, lv2)
+			lv2Path := pathpkg.Join(lv1Path, lv2)
 			blockNames, err := driver.List(lv2Path)
 			if err != nil {
 				return nil, err

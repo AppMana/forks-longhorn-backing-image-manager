@@ -2,7 +2,7 @@ package backupstore
 
 import (
 	"fmt"
-	"path/filepath"
+	pathpkg "path"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -273,11 +273,11 @@ func getLocksForVolume(volumeName string, driver BackupStoreDriver) []*FileLock 
 }
 
 func getLockPath(volumeName string) string {
-	return filepath.Join(getVolumePath(volumeName), LOCKS_DIRECTORY) + "/"
+	return pathpkg.Join(getVolumePath(volumeName), LOCKS_DIRECTORY) + "/"
 }
 
 func getLockFilePath(volumeName string, name string) string {
 	path := getLockPath(volumeName)
 	fileName := name + LOCK_SUFFIX
-	return filepath.Join(path, fileName)
+	return pathpkg.Join(path, fileName)
 }

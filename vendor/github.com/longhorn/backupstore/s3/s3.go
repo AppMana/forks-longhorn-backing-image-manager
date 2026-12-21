@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	pathpkg "path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -94,9 +95,9 @@ func (s *BackupStoreDriver) GetURL() string {
 }
 
 func (s *BackupStoreDriver) updatePath(path string) string {
-	joinedPath := filepath.Join(s.path, path)
+	joinedPath := pathpkg.Join(s.path, path)
 
-	// The filepath.Join removes the trailing slash when joining paths, so we
+	// The path.Join removes the trailing slash when joining paths, so we
 	// need to check and add back the trailing slash if it exists in the input
 	// path.
 	if !strings.HasSuffix(path, "/") {

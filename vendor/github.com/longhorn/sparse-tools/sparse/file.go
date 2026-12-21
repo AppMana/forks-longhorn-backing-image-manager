@@ -38,17 +38,13 @@ type BufferedFileIoProcessor struct {
 }
 
 func NewBufferedFileIoProcessor(name string, flag int, perm os.FileMode, isCreate ...bool) (*BufferedFileIoProcessor, error) {
-	file, err := os.OpenFile(name, flag, perm)
-
-	// if file does not exist, we need to create it if asked to
-	if err != nil && len(isCreate) > 0 && isCreate[0] {
-		file, err = os.Create(name)
-	}
+	create := len(isCreate) > 0 && isCreate[0]
+	file, err := openBufferedFile(name, flag, perm, create)
 	if err != nil {
 		return nil, err
 	}
-
-	return &BufferedFileIoProcessor{FiemapFile: newPlainFiemapFile(file), readOnly: flag&(os.O_WRONLY|os.O_RDWR) == 0}, nil
+	readOnly := flag&(os.O_WRONLY|os.O_RDWR) == 0 && !create
+	return &BufferedFileIoProcessor{FiemapFile: newPlainFiemapFile(file), readOnly: readOnly}, nil
 }
 
 func NewBufferedFileIoProcessorByFP(fp *os.File) *BufferedFileIoProcessor {

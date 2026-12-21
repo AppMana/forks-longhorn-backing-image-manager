@@ -2,6 +2,7 @@ package crypto
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 
 	"github.com/pkg/errors"
@@ -93,6 +94,9 @@ func (cp *EncryptParams) GetPBKDFMemory() string {
 
 // EncryptBackingImage encrypts provided device with LUKS.
 func EncryptBackingImage(devicePath, passphrase string, cryptoParams *EncryptParams) error {
+	if runtime.GOOS == "windows" {
+		return fmt.Errorf("backing image LUKS encryption is not supported on Windows")
+	}
 	namespaces := []lhtypes.Namespace{lhtypes.NamespaceMnt, lhtypes.NamespaceIpc}
 	nsexec, err := lhns.NewNamespaceExecutor(lhtypes.ProcessNone, lhtypes.HostProcDirectory, namespaces)
 	if err != nil {
@@ -117,6 +121,9 @@ func EncryptBackingImage(devicePath, passphrase string, cryptoParams *EncryptPar
 
 // OpenBackingImage opens backing image so that it can be used by the client.
 func OpenBackingImage(devicePath, passphrase, uuid string) error {
+	if runtime.GOOS == "windows" {
+		return fmt.Errorf("backing image LUKS encryption is not supported on Windows")
+	}
 	if isOpen, _ := IsEncryptedDeviceOpened(types.BackingImageMapper(uuid)); isOpen {
 		logrus.Infof("Device %s is already opened at %s", devicePath, types.BackingImageMapper(uuid))
 		return nil
@@ -138,6 +145,9 @@ func OpenBackingImage(devicePath, passphrase, uuid string) error {
 
 // CloseBackingImage closes encrypted backing image so it can be detached.
 func CloseBackingImage(uuid string) error {
+	if runtime.GOOS == "windows" {
+		return fmt.Errorf("backing image LUKS encryption is not supported on Windows")
+	}
 	namespaces := []lhtypes.Namespace{lhtypes.NamespaceMnt, lhtypes.NamespaceIpc}
 	nsexec, err := lhns.NewNamespaceExecutor(lhtypes.ProcessNone, lhtypes.HostProcDirectory, namespaces)
 	if err != nil {

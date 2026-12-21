@@ -1,14 +1,13 @@
 package datasource
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
-	"os/user"
 	"path/filepath"
-	"strconv"
 	"testing"
 	"time"
 
@@ -143,8 +142,11 @@ func (s *DataSourceTestSuite) BenchmarkUpload(c *C) {
 	c.Assert(err, IsNil)
 
 	uploadedFilePath := types.GetDataSourceFilePath(s.dir, biName, TestBackingImageUUID)
-	err = exec.Command("diff", originalFilePath, uploadedFilePath).Run()
+	origBytes, err := os.ReadFile(originalFilePath)
 	c.Assert(err, IsNil)
+	uploadedBytes, err := os.ReadFile(uploadedFilePath)
+	c.Assert(err, IsNil)
+	c.Assert(bytes.Equal(origBytes, uploadedBytes), Equals, true)
 }
 
 func (s *DataSourceTestSuite) TestTimeoutExportingFromVolume(c *C) {
@@ -255,23 +257,13 @@ func checkAndWaitForServer(addr, syncAddr string, waitIntervalInSecond int, shou
 }
 
 func prepareTestWorkDirectory() (string, error) {
-	currentUser, err := user.Current()
-	if err != nil {
+	dir := filepath.Join(os.TempDir(), "longhorn-bim-test-dir", "datasource-tests")
+	if err := os.RemoveAll(dir); err != nil {
 		return "", err
 	}
-	parentDir := filepath.Join(currentUser.HomeDir, "test-dir")
-	if err = os.MkdirAll(parentDir, 0666); err != nil && !os.IsExist(err) {
+	if err := os.MkdirAll(dir, 0777); err != nil {
 		return "", err
 	}
-
-	dir := filepath.Join(parentDir, "datasource-tests")
-	if err = os.RemoveAll(dir); err != nil {
-		return "", err
-	}
-	if err = os.MkdirAll(dir, 0666); err != nil {
-		return "", err
-	}
-
 	return dir, nil
 }
 
@@ -301,14 +293,19 @@ func generateRandomDataFile(filePath string, sizeInMB int) error {
 	if err := os.Remove(filePath); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-
 	f, err := os.Create(filePath)
 	if err != nil {
 		return err
 	}
-	if err := f.Close(); err != nil {
-		return err
+	defer func() { _ = f.Close() }()
+	buf := make([]byte, 1<<20)
+	for i := 0; i < sizeInMB; i++ {
+		if _, err := rand.Read(buf); err != nil {
+			return err
+		}
+		if _, err := f.Write(buf); err != nil {
+			return err
+		}
 	}
-
-	return exec.Command("dd", "if=/dev/urandom", "of="+filePath, "bs=1M", "count="+strconv.Itoa(sizeInMB)).Run()
+	return f.Sync()
 }

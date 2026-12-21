@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	pathpkg "path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -84,7 +85,7 @@ func (s *BackupStoreDriver) GetURL() string {
 }
 
 func (s *BackupStoreDriver) updatePath(path string) string {
-	return filepath.Join(s.path, path)
+	return pathpkg.Join(s.path, path)
 }
 
 // List return items that on the backup target including prefixes

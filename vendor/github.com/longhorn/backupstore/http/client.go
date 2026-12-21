@@ -42,6 +42,9 @@ func GetClient(insecure bool, customCerts []byte) (*http.Client, error) {
 
 	// create custom http client that trusts our custom certs
 	customTransport := http.DefaultTransport.(*http.Transport).Clone()
+	customTransport.MaxIdleConns = 128
+	customTransport.MaxIdleConnsPerHost = 32
+	customTransport.ExpectContinueTimeout = 0
 	customTransport.TLSClientConfig = &tls.Config{
 		InsecureSkipVerify: insecure,
 		RootCAs:            certs,

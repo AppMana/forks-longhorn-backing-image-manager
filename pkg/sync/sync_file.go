@@ -712,7 +712,18 @@ func (sf *SyncingFile) openCloneTargetFile(encryption types.EncryptionType, cred
 
 func (sf *SyncingFile) prepareCloneSourceFile(sourceBackingImage, sourceBackingImageUUID string, encryption types.EncryptionType) (string, string, bool, error) {
 	writeZero := false
-	sourceFile := types.GetBackingImageFilePath(types.DiskPathInContainer, sourceBackingImage, sourceBackingImageUUID)
+	diskPath := types.DiskPathInContainer
+	if sf.filePath != "" {
+		// Data source files live under <diskPath>/tmp/<name>-<uuid>; manager files
+		// live under <diskPath>/backing-images/<name>-<uuid>/backing.
+		parentDir := filepath.Dir(sf.filePath)
+		if filepath.Base(parentDir) == "tmp" {
+			diskPath = filepath.Dir(parentDir)
+		} else if filepath.Base(filepath.Dir(parentDir)) == types.BackingImageManagerDirectoryName {
+			diskPath = filepath.Dir(filepath.Dir(parentDir))
+		}
+	}
+	sourceFile := types.GetBackingImageFilePath(diskPath, sourceBackingImage, sourceBackingImageUUID)
 	tmpRawFile := ""
 
 	if _, err := os.Stat(sourceFile); err != nil {
@@ -785,22 +796,29 @@ func (sf *SyncingFile) IdleTimeoutCopyToFile(src io.ReadCloser, dataEngine strin
 	if err != nil {
 		return 0, err
 	}
-	defer func() {
-		if errClose := f.Close(); errClose != nil {
-			logrus.WithError(errClose).Error("Failed to close the file")
+	closeFile := func() {
+		if f != nil {
+			if errClose := f.Close(); errClose != nil {
+				logrus.WithError(errClose).Error("Failed to close the file")
+			}
+			f = nil
 		}
-	}()
+	}
+	defer closeFile()
 	if err = f.Truncate(sf.size); err != nil {
 		return 0, err
 	}
 
 	defer func() {
+		// Close f before finishProcessing renames or removes sf.tmpFilePath on Windows.
+		closeFile()
 		if finalErr := sf.finishProcessing(err, dataEngine); finalErr != nil {
 			err = finalErr
 		}
 	}()
 
 	nw, err := IdleTimeoutCopy(sf.ctx, sf.cancel, src, f, sf, false)
+	closeFile()
 	if err != nil {
 		err = errors.Wrapf(err, "failed to copy the data with timeout")
 	}

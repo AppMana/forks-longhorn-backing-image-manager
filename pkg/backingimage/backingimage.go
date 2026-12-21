@@ -6,7 +6,6 @@ import (
 	"os"
 	"sync"
 
-	"github.com/rancher/go-fibmap"
 	"github.com/sirupsen/logrus"
 
 	"github.com/longhorn/backupstore"
@@ -31,6 +30,7 @@ type BackingImage struct {
 	SectorSize int64
 	Path       string
 	Disk       enginetypes.DiffDisk
+	file       *sparse.BufferedFileIoProcessor
 	Format     string
 
 	Location []byte
@@ -53,15 +53,17 @@ func (bi *BackingImage) initializeSectorLocation(value byte) {
 }
 
 func (bi *BackingImage) preload() error {
-	return loadBackingImageLocation(bi, bi.Disk)
+	return loadBackingImageLocation(bi, bi.file)
 }
 
-func loadBackingImageLocation(backingimage *BackingImage, disk enginetypes.DiffDisk) error {
-	fd := disk.Fd()
+func loadBackingImageLocation(backingimage *BackingImage, file *sparse.BufferedFileIoProcessor) error {
+	if file == nil {
+		return fmt.Errorf("nil backing image file processor for %s", backingimage.Path)
+	}
 	start := uint64(0)
 	end := uint64(len(backingimage.Location)) * uint64(backingimage.SectorSize)
-	for {
-		extents, errno := fibmap.Fiemap(fd, start, end-start, MaxExtentsBuffer)
+	for start < end {
+		_, extents, errno := file.GetFieMap().FiemapRegion(MaxExtentsBuffer, start, end-start)
 		if errno != 0 {
 			return errno
 		}
@@ -72,15 +74,19 @@ func loadBackingImageLocation(backingimage *BackingImage, disk enginetypes.DiffD
 
 		for _, extent := range extents {
 			for i := int64(0); i < int64(extent.Length); i += backingimage.SectorSize {
-				backingimage.Location[(int64(extent.Logical)+i)/backingimage.SectorSize] = byte(1)
+				idx := (int64(extent.Logical) + i) / backingimage.SectorSize
+				if idx >= 0 && idx < int64(len(backingimage.Location)) {
+					backingimage.Location[idx] = byte(1)
+				}
 			}
-			if extent.Flags&fibmap.FIEMAP_EXTENT_LAST != 0 {
+			if extent.Flags&sparse.FIEMAP_EXTENT_LAST != 0 {
 				return nil
 			}
 		}
 
 		start = extents[len(extents)-1].Logical + extents[len(extents)-1].Length
 	}
+	return nil
 }
 
 func (bi *BackingImage) Close() {
@@ -194,17 +200,12 @@ func OpenBackingImage(path string) (*BackingImage, error) {
 		return nil, err
 	}
 
-	var f enginetypes.DiffDisk
+	var f *sparse.BufferedFileIoProcessor
 	switch imgInfo.Format {
-	case "qcow2":
-		// This is only used when doing backup.
-		// We open qcow2 like raw file and simply backup all the blocks of the qcow2
-		// because qcow2 is not like sparse file which can find hole and data with fiemap
-		if f, err = sparse.NewDirectFileIoProcessor(file, os.O_RDONLY, 04444, false); err != nil {
-			return nil, err
-		}
-	case "raw":
-		if f, err = sparse.NewDirectFileIoProcessor(file, os.O_RDONLY, 04444, false); err != nil {
+	case "qcow2", "raw":
+		// Open non-layer backing image files with BufferedFileIoProcessor so
+		// Windows reads without FILE_FLAG_NO_BUFFERING or .longhorn-allocation maps.
+		if f, err = sparse.NewBufferedFileIoProcessor(file, os.O_RDONLY, 04444); err != nil {
 			return nil, err
 		}
 	default:
@@ -230,6 +231,7 @@ func OpenBackingImage(path string) (*BackingImage, error) {
 		SectorSize: diskutil.BackingImageSectorSize,
 		Path:       file,
 		Disk:       f,
+		file:       f,
 		Format:     imgInfo.Format,
 
 		Location: location,

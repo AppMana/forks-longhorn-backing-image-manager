@@ -54,6 +54,16 @@ func DataSourceCmd() *cli.Command {
 				Name:  "credential",
 				Usage: "Credential for restoring backing image from backup store.",
 			},
+			&cli.StringFlag{
+				Name:  "disk-path",
+				Value: types.DiskPathInContainer,
+				Usage: "Specify the host/container disk path holding backing-images. Defaults to /data/",
+			},
+			&cli.IntFlag{
+				Name:  "volume-export-port",
+				Value: types.DefaultVolumeExportReceiverPort,
+				Usage: "Receiver TCP port for export-from-volume. Defaults to 8002.",
+			},
 		},
 		Action: func(ctx context.Context, c *cli.Command) error {
 			if err := dataSource(c); err != nil {
@@ -83,7 +93,17 @@ func dataSource(c *cli.Command) error {
 		return err
 	}
 
-	return datasource.NewServer(context.Background(), listen, syncListen, checksum, sourceType, name, uuid, types.DiskPathInContainer, parameters, credential, &sync.HTTPHandler{}, util.GetIPForPod)
+	diskPath := c.String("disk-path")
+	if diskPath == "" {
+		diskPath = types.DiskPathInContainer
+	}
+	if exportPort := c.Int("volume-export-port"); exportPort > 0 {
+		if _, ok := parameters[types.DataSourceTypeExportFromVolumeParameterReceiverPort]; !ok {
+			parameters[types.DataSourceTypeExportFromVolumeParameterReceiverPort] = strconv.Itoa(exportPort)
+		}
+	}
+
+	return datasource.NewServer(context.Background(), listen, syncListen, checksum, sourceType, name, uuid, diskPath, parameters, credential, &sync.HTTPHandler{}, util.GetIPForPod)
 }
 
 func parseSliceToMap(sli []string) (map[string]string, error) {

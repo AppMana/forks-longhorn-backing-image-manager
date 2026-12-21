@@ -300,14 +300,21 @@ func (s *Service) exportFromVolume(parameters map[string]string) error {
 		timeout = 60
 	}
 
+	receiverPort := types.DefaultVolumeExportReceiverPort
+	if portStr := parameters[types.DataSourceTypeExportFromVolumeParameterReceiverPort]; portStr != "" {
+		if parsedPort, parseErr := strconv.Atoi(portStr); parseErr == nil && parsedPort > 0 {
+			receiverPort = parsedPort
+		}
+	}
+
 	// TODO: Use the storage IP of the sync service after launching the separate sync server pod.
 	storageIP, err := s.resolvePodIP()
 	if err != nil {
 		return errors.Wrapf(err, "failed to get an available ip during volume export")
 	}
-	s.log.Infof("DataSource Service: export volume via %v", storageIP)
+	s.log.Infof("DataSource Service: export volume via %v:%d", storageIP, receiverPort)
 
-	if err := s.syncClient.Receive(s.filePath, s.uuid, s.diskUUID, s.expectedChecksum, fileType, types.DefaultVolumeExportReceiverPort, size, dataEngine); err != nil {
+	if err := s.syncClient.Receive(s.filePath, s.uuid, s.diskUUID, s.expectedChecksum, fileType, receiverPort, size, dataEngine); err != nil {
 		return err
 	}
 
@@ -324,7 +331,7 @@ func (s *Service) exportFromVolume(parameters map[string]string) error {
 			senderErr = errors.Wrapf(err, "failed to get replica client %v", senderAddress)
 			return
 		}
-		if err := replicaClient.ExportVolume(snapshotName, storageIP, types.DefaultVolumeExportReceiverPort, true, timeout); err != nil {
+		if err := replicaClient.ExportVolume(snapshotName, storageIP, int32(receiverPort), true, timeout); err != nil {
 			senderErr = errors.Wrapf(err, "failed to export volume snapshot %v", snapshotName)
 			return
 		}

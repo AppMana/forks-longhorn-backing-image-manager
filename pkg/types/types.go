@@ -78,6 +78,7 @@ const (
 	DataSourceTypeExportFromVolumeParameterSnapshotName              = "snapshot-name"
 	DataSourceTypeExportFromVolumeParameterSenderAddress             = "sender-address"
 	DataSourceTypeExportFromVolumeParameterFileSyncHTTPClientTimeout = "file-sync-http-client-timeout"
+	DataSourceTypeExportFromVolumeParameterReceiverPort              = "receiver-port"
 
 	DataSourceTypeExportFromVolumeParameterExportTypeRAW   = "raw"
 	DataSourceTypeExportFromVolumeParameterExportTypeQCOW2 = "qcow2"

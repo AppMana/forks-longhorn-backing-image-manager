@@ -1,6 +1,7 @@
 package backupstore
 
 import (
+	pathpkg "path"
 	"path/filepath"
 
 	"github.com/cockroachdb/errors"
@@ -20,7 +21,7 @@ type BackupFile struct {
 
 func getSingleFileBackupFilePath(sfBackup *Backup) string {
 	backupFileName := sfBackup.Name + ".bak"
-	return filepath.Join(getVolumePath(sfBackup.VolumeName), BACKUP_FILES_DIRECTORY, backupFileName)
+	return pathpkg.Join(getVolumePath(sfBackup.VolumeName), BACKUP_FILES_DIRECTORY, backupFileName)
 }
 
 func CreateSingleFileBackup(volume *Volume, snapshot *Snapshot, filePath, destURL string) (string, error) {

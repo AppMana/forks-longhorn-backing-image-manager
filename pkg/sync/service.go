@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -277,9 +278,8 @@ func (s *Service) DownloadToDst(writer http.ResponseWriter, request *http.Reques
 		return
 	}
 
-	// e.g. filePath=/data/backing-images/parrot-6846a0b2/backing
-	filePathSlices := strings.Split(sf.filePath, "/")
-	backingImageNameUUID := filePathSlices[len(filePathSlices)-2]
+	// e.g. filePath=/data/backing-images/parrot-6846a0b2/backing or C:\var\lib\longhorn\backing-images\parrot-6846a0b2\backing
+	backingImageNameUUID := filepath.Base(filepath.Dir(sf.filePath))
 
 	src, sfErr := sf.GetFileReader()
 	if sfErr != nil {

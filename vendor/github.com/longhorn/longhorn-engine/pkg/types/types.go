@@ -56,8 +56,9 @@ const (
 type DataServerProtocol string
 
 const (
-	DataServerProtocolTCP  = DataServerProtocol("tcp")
-	DataServerProtocolUNIX = DataServerProtocol("unix")
+	DataServerProtocolTCP   = DataServerProtocol("tcp")
+	DataServerProtocolUNIX  = DataServerProtocol("unix")
+	DataServerProtocolNPIPE = DataServerProtocol("npipe")
 )
 
 type ReplicaState string
@@ -159,6 +160,7 @@ type Frontend interface {
 	FrontendName() string
 	Init(name string, size, sectorSize int64) error
 	Startup(rwu ReaderWriterUnmapperAt) error
+	StartInitiatorAndWaitForDeviceReady() error
 	Shutdown() error
 	State() State
 	Endpoint() string

@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"path/filepath"
+	pathpkg "path"
 	"runtime"
 	"strings"
 	"time"
@@ -167,19 +167,19 @@ func getVolumePath(volumeName string) string {
 	checksum := util.GetChecksum([]byte(volumeName))
 	volumeLayer1 := checksum[0:VOLUME_SEPARATE_LAYER1]
 	volumeLayer2 := checksum[VOLUME_SEPARATE_LAYER1:VOLUME_SEPARATE_LAYER2]
-	return filepath.Join(backupstoreBase, VOLUME_DIRECTORY, volumeLayer1, volumeLayer2, volumeName) + "/"
+	return pathpkg.Join(backupstoreBase, VOLUME_DIRECTORY, volumeLayer1, volumeLayer2, volumeName) + "/"
 }
 
 func getVolumeFilePath(volumeName string) string {
 	volumePath := getVolumePath(volumeName)
 	volumeCfg := VOLUME_CONFIG_FILE
-	return filepath.Join(volumePath, volumeCfg)
+	return pathpkg.Join(volumePath, volumeCfg)
 }
 
 // getVolumeNames returns all volume names based on the folders on the backupstore
 func getVolumeNames(jobQueues *workerpool.WorkerPool, driver BackupStoreDriver) ([]string, error) {
 	names := []string{}
-	volumePathBase := filepath.Join(backupstoreBase, VOLUME_DIRECTORY)
+	volumePathBase := pathpkg.Join(backupstoreBase, VOLUME_DIRECTORY)
 	lv1Dirs, err := driver.List(volumePathBase)
 	if err != nil {
 		log.WithError(err).Warnf("Failed to list first level dirs for path %v", volumePathBase)
@@ -197,7 +197,7 @@ func getVolumeNames(jobQueues *workerpool.WorkerPool, driver BackupStoreDriver) 
 	})
 
 	for _, lv1Dir := range lv1Dirs {
-		path := filepath.Join(volumePathBase, lv1Dir)
+		path := pathpkg.Join(volumePathBase, lv1Dir)
 		jobQueues.Submit(func() {
 			lv2Paths := make([]string, 0)
 			err := runner.Run(context.TODO(), func(_ context.Context) error {
@@ -207,7 +207,7 @@ func getVolumeNames(jobQueues *workerpool.WorkerPool, driver BackupStoreDriver) 
 					return errors.Wrapf(err, "failed to list second level dirs for path %v", path)
 				}
 				for _, lv2Dir := range lv2Dirs {
-					lv2Paths = append(lv2Paths, filepath.Join(path, lv2Dir))
+					lv2Paths = append(lv2Paths, pathpkg.Join(path, lv2Dir))
 				}
 				return nil
 			})
@@ -303,22 +303,26 @@ func saveVolume(driver BackupStoreDriver, v *Volume) error {
 
 func getBackupNamesForVolume(driver BackupStoreDriver, volumeName string) ([]string, error) {
 	result := []string{}
-	fileList, err := driver.List(getBackupPath(volumeName))
+	backupPath := getBackupPath(volumeName)
+	fileList, err := driver.List(backupPath)
 	if err != nil {
-		// path doesn't exist
+		// Drivers return an empty list without an error when the path does not
+		// exist, so any error here is a real listing failure. Log it so a
+		// failed listing is distinguishable from a volume with no backups.
+		log.WithError(err).Warnf("Failed to list backup names in %v, treating as empty", backupPath)
 		return result, nil
 	}
 	return util.ExtractNames(fileList, BACKUP_CONFIG_PREFIX, CFG_SUFFIX), nil
 }
 
 func getBackupPath(volumeName string) string {
-	return filepath.Join(getVolumePath(volumeName), BACKUP_DIRECTORY) + "/"
+	return pathpkg.Join(getVolumePath(volumeName), BACKUP_DIRECTORY) + "/"
 }
 
 func getBackupConfigPath(backupName, volumeName string) string {
 	path := getBackupPath(volumeName)
 	fileName := getBackupConfigName(backupName)
-	return filepath.Join(path, fileName)
+	return pathpkg.Join(path, fileName)
 }
 
 func isBackupInProgress(backup *Backup) bool {

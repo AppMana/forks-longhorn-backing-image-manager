@@ -34,6 +34,11 @@ func StartCmd() *cli.Command {
 				Usage: "The corresponding disk uuid stored in the metafile of the disk path",
 			},
 			&cli.StringFlag{
+				Name:  "disk-path",
+				Value: types.DiskPathInContainer,
+				Usage: "Specify the host/container disk path holding backing-images. Defaults to /data/",
+			},
+			&cli.StringFlag{
 				Name:  "port-range",
 				Value: "30001-31000",
 				Usage: "The port is used for starting temporary sparse file server when syncing backing image, Defaults to 30001-31000",
@@ -52,9 +57,13 @@ func start(c *cli.Command) error {
 	listen := c.String("listen")
 	syncListen := c.String("sync-listen")
 	diskUUID := c.String("disk-uuid")
+	diskPath := c.String("disk-path")
+	if diskPath == "" {
+		diskPath = types.DiskPathInContainer
+	}
 	portRange := c.String("port-range")
 
-	diskUUIDInFile, err := util.GetDiskConfig(types.DiskPathInContainer)
+	diskUUIDInFile, err := util.GetDiskConfig(diskPath)
 	if err != nil {
 		return err
 	}
@@ -64,5 +73,5 @@ func start(c *cli.Command) error {
 		return fmt.Errorf("invalid input disk UUID %v, which doesn't match disk UUID %v the disk config file", diskUUID, diskUUIDInFile)
 	}
 
-	return manager.NewServer(context.Background(), listen, syncListen, diskUUID, types.DiskPathInContainer, portRange, &filesync.HTTPHandler{}, util.GetIPForPod)
+	return manager.NewServer(context.Background(), listen, syncListen, diskUUID, diskPath, portRange, &filesync.HTTPHandler{}, util.GetIPForPod)
 }

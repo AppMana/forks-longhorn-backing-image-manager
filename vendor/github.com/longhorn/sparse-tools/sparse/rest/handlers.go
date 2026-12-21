@@ -193,8 +193,7 @@ func (server *SyncServer) doSendHole(request *http.Request) error {
 		return errors.Wrap(err, "failed to query interval")
 	}
 
-	fiemap := sparse.NewFiemapFile(server.fileIo.GetFile())
-	err = fiemap.PunchHole(remoteHoleInterval.Begin, remoteHoleInterval.Len())
+	err = server.fileIo.GetFieMap().PunchHole(remoteHoleInterval.Begin, remoteHoleInterval.Len())
 	if err != nil {
 		return errors.Wrapf(err, "failed to punch hole interval %+v", remoteHoleInterval)
 	}
@@ -286,7 +285,7 @@ func (server *SyncServer) getRecordedMetadata(writer http.ResponseWriter, reques
 	if err != nil {
 		log.WithError(err).Errorf("Failed to get recorded metadata for file %v", server.filePath)
 
-		if strings.Contains(err.Error(), syscall.ENOENT.Error()) {
+		if os.IsNotExist(err) || strings.Contains(err.Error(), syscall.ENOENT.Error()) {
 			http.Error(writer, err.Error(), http.StatusNotFound)
 		} else {
 			http.Error(writer, err.Error(), http.StatusInternalServerError)

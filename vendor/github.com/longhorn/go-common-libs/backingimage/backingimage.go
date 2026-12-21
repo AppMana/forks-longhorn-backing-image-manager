@@ -1,7 +1,12 @@
 package backingimage
 
 import (
+	"encoding/binary"
 	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	osexec "os/exec"
 	"time"
 
 	"github.com/longhorn/go-common-libs/exec"
@@ -9,6 +14,7 @@ import (
 
 const (
 	QemuImgBinary = "qemu-img"
+	qcowMagic     = 0x514649fb
 )
 
 type ImageInfo struct {
@@ -38,42 +44,49 @@ func (ex *QemuImgExecutor) Exec(envs []string, args ...string) (string, error) {
 	return ex.exec.Execute(envs, QemuImgBinary, args, time.Minute)
 }
 
+// InspectImageFile inspects a backing image file in pure Go without shelling out
+// to qemu-img, recognizing QCOW2 v2/v3 headers and raw image files.
+func InspectImageFile(filePath string) (ImageInfo, error) {
+	f, err := os.Open(filePath)
+	if err != nil {
+		return ImageInfo{}, err
+	}
+	defer func() { _ = f.Close() }()
+
+	stat, err := f.Stat()
+	if err != nil {
+		return ImageInfo{}, err
+	}
+	actualSize := getFileActualSize(stat, f)
+
+	var hdr [72]byte
+	n, readErr := io.ReadFull(f, hdr[:])
+	if (readErr == nil || errors.Is(readErr, io.ErrUnexpectedEOF)) && n >= 32 {
+		magic := binary.BigEndian.Uint32(hdr[0:4])
+		version := binary.BigEndian.Uint32(hdr[4:8])
+		if magic == qcowMagic && (version == 2 || version == 3) {
+			virtualSize := int64(binary.BigEndian.Uint64(hdr[24:32]))
+			return ImageInfo{
+				Format:      "qcow2",
+				ActualSize:  actualSize,
+				VirtualSize: virtualSize,
+			}, nil
+		}
+	}
+
+	return ImageInfo{
+		Format:      "raw",
+		ActualSize:  actualSize,
+		VirtualSize: stat.Size(),
+	}, nil
+}
+
 func (ex *QemuImgExecutor) GetImageInfo(filePath string) (imgInfo ImageInfo, err error) {
-
-	/* Example command outputs
-	   $ qemu-img info --output=json SLE-Micro.x86_64-5.5.0-Default-qcow-GM.qcow2
-	   {
-	       "virtual-size": 21474836480,
-	       "filename": "SLE-Micro.x86_64-5.5.0-Default-qcow-GM.qcow2",
-	       "cluster-size": 65536,
-	       "format": "qcow2",
-	       "actual-size": 1001656320,
-	       "format-specific": {
-	           "type": "qcow2",
-	           "data": {
-	               "compat": "1.1",
-	               "compression-type": "zlib",
-	               "lazy-refcounts": false,
-	               "refcount-bits": 16,
-	               "corrupt": false,
-	               "extended-l2": false
-	           }
-	       },
-	       "dirty-flag": false
-	   }
-
-	   $ qemu-img info --output=json SLE-15-SP5-Full-x86_64-GM-Media1.iso
-	   {
-	       "virtual-size": 14548992000,
-	       "filename": "SLE-15-SP5-Full-x86_64-GM-Media1.iso",
-	       "format": "raw",
-	       "actual-size": 14548996096,
-	       "dirty-flag": false
-	   }
-	*/
-
 	output, err := ex.Exec([]string{}, "info", "--output=json", filePath)
 	if err != nil {
+		if errors.Is(err, osexec.ErrNotFound) {
+			return InspectImageFile(filePath)
+		}
 		return
 	}
 	err = json.Unmarshal([]byte(output), &imgInfo)

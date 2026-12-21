@@ -480,7 +480,7 @@ func (m *Manager) Fetch(ctx context.Context, req *rpc.FetchRequest) (resp *rpc.B
 		if err != nil {
 			return nil, err
 		}
-		if dsInfo.FilePath != srcFilePath || dsInfo.UUID != req.Spec.Uuid ||
+		if filepath.Clean(dsInfo.FilePath) != filepath.Clean(srcFilePath) || dsInfo.UUID != req.Spec.Uuid ||
 			(dsInfo.State != string(types.StateReady) && dsInfo.State != string(types.StateReadyForTransfer)) {
 			return nil, status.Errorf(codes.FailedPrecondition, "invalid data source file %v for fetch, uuid %v, state %v", dsInfo.FilePath, dsInfo.UUID, dsInfo.State)
 		}

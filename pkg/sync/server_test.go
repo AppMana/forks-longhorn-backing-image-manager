@@ -2,11 +2,14 @@ package sync
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/binary"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
-	"os/exec"
-	"os/user"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -14,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gorilla/mux"
 	"github.com/sirupsen/logrus"
 
 	imageutil "github.com/longhorn/go-common-libs/backingimage"
@@ -804,18 +808,13 @@ func getAndWaitFileState(cli *client.SyncClient, curPath, desireState string, wa
 }
 
 func prepareTestWorkDirectory() (string, error) {
-	currentUser, err := user.Current()
-	if err != nil {
+	dir := filepath.Join(os.TempDir(), "longhorn-bim-test-dir", "sync-tests")
+	if err := os.RemoveAll(dir); err != nil {
 		return "", err
 	}
-	dir := filepath.Join(currentUser.HomeDir, "test-dir", "sync-tests")
-	if err = os.RemoveAll(dir); err != nil {
+	if err := os.MkdirAll(dir, 0777); err != nil {
 		return "", err
 	}
-	if err = os.MkdirAll(dir, 0666); err != nil {
-		return "", err
-	}
-
 	return dir, nil
 }
 
@@ -823,37 +822,92 @@ func generateRandomDataFile(filePath, sizeInMB string) error {
 	if err := os.Remove(filePath); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-
+	count, err := strconv.Atoi(sizeInMB)
+	if err != nil {
+		return err
+	}
 	f, err := os.Create(filePath)
 	if err != nil {
 		return err
 	}
-	if err := f.Close(); err != nil {
-		return err
+	defer func() { _ = f.Close() }()
+	buf := make([]byte, 1<<20)
+	for i := 0; i < count; i++ {
+		if _, err := rand.Read(buf); err != nil {
+			return err
+		}
+		if _, err := f.Write(buf); err != nil {
+			return err
+		}
 	}
-
-	return exec.Command("dd", "if=/dev/urandom", "of="+filePath, "bs=1M", "count="+sizeInMB).Run()
+	return f.Sync()
 }
 
 func createQcow2File(filePath string, sizeInGB int64) error {
-	// A simple call to `qemu-img create -f qcow2 $filePath 20G` gives
-	// us a file that's only 196928 bytes on disk.  Unfortunately, this is
-	// *not* an even multiple of 512 bytes (196928 / 512 == 384.625), which
-	// means when we use it as sync file we hit an error: "the file size
-	// 196928 should be a multiple of 512 bytes since Longhorn uses directIO
-	// by default". The least worst workaround for this I could think of
-	// is using `dd` to stick an extra 512 byte block of zeros on the end
-	// if the file size isn't evenly divisible by 512.
-	_, err := imageutil.NewQemuImgExecutor().Exec([]string{}, "create", "-f", "qcow2", filePath, strconv.FormatInt(sizeInGB, 10)+"G")
-	if err != nil {
-		return err
+	// Write a minimal 512-byte-aligned QCOW2 v3 image (3 x 64 KiB clusters = 196608 B)
+	// with virtual size = sizeInGB GiB in pure Go so tests run natively on Windows & Linux.
+	const clusterSize = 65536
+	virtualBytes := uint64(sizeInGB) * 1024 * 1024 * 1024
+	const l2Entries = clusterSize / 8
+	numVirtClusters := (virtualBytes + clusterSize - 1) / clusterSize
+	l1Size := uint32((numVirtClusters + l2Entries - 1) / l2Entries)
+	l1Clusters := (uint64(l1Size)*8 + clusterSize - 1) / clusterSize
+	if l1Clusters == 0 {
+		l1Clusters = 1
 	}
-	stat, err := os.Stat(filePath)
-	if err != nil {
-		return err
+	reftableCluster := 1 + l1Clusters
+	refblockCluster := reftableCluster + 1
+	totalClusters := refblockCluster + 1
+
+	img := make([]byte, totalClusters*clusterSize)
+	binary.BigEndian.PutUint32(img[0:4], 0x514649fb)
+	binary.BigEndian.PutUint32(img[4:8], 3)
+	binary.BigEndian.PutUint32(img[20:24], 16)
+	binary.BigEndian.PutUint64(img[24:32], virtualBytes)
+	binary.BigEndian.PutUint32(img[36:40], l1Size)
+	binary.BigEndian.PutUint64(img[40:48], clusterSize)
+	binary.BigEndian.PutUint64(img[48:56], reftableCluster*clusterSize)
+	binary.BigEndian.PutUint32(img[56:60], 1)
+	binary.BigEndian.PutUint32(img[96:100], 4)
+	binary.BigEndian.PutUint32(img[100:104], 104)
+	binary.BigEndian.PutUint64(img[reftableCluster*clusterSize:reftableCluster*clusterSize+8], refblockCluster*clusterSize)
+	for c := uint64(0); c < totalClusters; c++ {
+		off := refblockCluster*clusterSize + c*2
+		binary.BigEndian.PutUint16(img[off:off+2], 1)
 	}
-	if stat.Size()%512 == 0 {
-		return nil
-	}
-	return exec.Command("dd", "if=/dev/zero", "of="+filePath, "bs=512", "count=1", "seek="+strconv.FormatInt(stat.Size()/512+1, 10)).Run()
+	return os.WriteFile(filePath, img, 0666)
+}
+
+func (s *SyncTestSuite) TestDownloadToDstWindowsBackslashPath(c *C) {
+	dir := c.MkDir()
+	biDir := filepath.Join(dir, "backing-images", "parrot-6846a0b2")
+	c.Assert(os.MkdirAll(biDir, 0777), IsNil)
+	backingFile := filepath.Join(biDir, "backing")
+	content := make([]byte, 4096)
+	content[0] = 0x42
+	c.Assert(os.WriteFile(backingFile, content, 0666), IsNil)
+
+	svc, err := InitService(context.Background(), "127.0.0.1:0", &HTTPHandler{})
+	c.Assert(err, IsNil)
+
+	// Simulate a Windows path key even when tested on Linux.
+	winKey := `C:\var\lib\longhorn\backing-images\parrot-6846a0b2\backing`
+	sf := NewSyncingFile(context.Background(), backingFile, "6846a0b2", TestDiskUUID, "", int64(len(content)), &HTTPHandler{})
+	c.Assert(sf.WaitForStateNonPending(), IsNil)
+	sf.lock.Lock()
+	sf.filePath = backingFile
+	sf.state = types.StateReady
+	sf.lock.Unlock()
+
+	svc.lock.Lock()
+	svc.filePathMap[winKey] = sf
+	svc.lock.Unlock()
+
+	router := mux.NewRouter()
+	router.HandleFunc("/v1/files/{id}/download", svc.DownloadToDst).Methods(http.MethodGet)
+	req := httptest.NewRequest(http.MethodGet, "/v1/files/"+url.PathEscape(winKey)+"/download", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	c.Assert(rec.Code, Equals, http.StatusOK)
+	c.Assert(rec.Header().Get("Content-Disposition"), Equals, "attachment; filename=parrot.gz")
 }

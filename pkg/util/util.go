@@ -23,6 +23,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/longhorn/go-common-libs/backingimage"
+	"github.com/longhorn/longhorn-engine/pkg/qcow"
 )
 
 func PrintJSON(obj interface{}) error {
@@ -216,7 +217,7 @@ func ConvertFromRawToQcow2(filePath string) error {
 		}
 	}()
 
-	if _, err := imageToolExecutor.Exec([]string{}, "convert", "-f", "raw", "-O", "qcow2", filePath, tmpFilePath); err != nil {
+	if err := qcow.ConvertRawToQcow2(filePath, tmpFilePath); err != nil {
 		return err
 	}
 	if err := os.RemoveAll(filePath); err != nil {
@@ -233,10 +234,7 @@ func ConvertFromQcow2ToRaw(sourcePath, targetPath string) error {
 		return nil
 	}
 
-	if _, err := imageToolExecutor.Exec([]string{}, "convert", "-f", "qcow2", "-O", "raw", sourcePath, targetPath); err != nil {
-		return err
-	}
-	return nil
+	return qcow.ConvertQcow2ToRaw(sourcePath, targetPath)
 }
 
 func GetFileRealSize(filePath string) (int64, error) {

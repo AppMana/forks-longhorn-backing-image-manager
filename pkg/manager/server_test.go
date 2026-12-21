@@ -3,6 +3,7 @@ package manager
 import (
 	"compress/gzip"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,8 +11,6 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
-	"os/exec"
-	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -178,12 +177,9 @@ func resolvePodIP() (string, error) {
 }
 
 func (s *TestSuite) prepareDirs(c *C) {
-	currentUser, err := user.Current()
+	parentDir := filepath.Join(os.TempDir(), "longhorn-bim-test-dir")
+	err := os.MkdirAll(parentDir, 0777)
 	c.Assert(err, IsNil)
-
-	parentDir := filepath.Join(currentUser.HomeDir, "test-dir")
-	err = os.Mkdir(parentDir, 0777)
-	c.Assert(err != nil && !os.IsExist(err), Equals, false)
 
 	// 1st manager dir
 	s.testDiskPath1 = filepath.Join(parentDir, "manager1")
@@ -735,11 +731,18 @@ func generateRandomDataFile(filePath string, sizeInMB int) error {
 	if err != nil {
 		return err
 	}
-	if err := f.Close(); err != nil {
-		return err
-	}
+	defer func() { _ = f.Close() }()
 
-	return exec.Command("dd", "if=/dev/urandom", "of="+filePath, "bs=1M", "count="+strconv.Itoa(sizeInMB)).Run()
+	buf := make([]byte, 1<<20)
+	for i := 0; i < sizeInMB; i++ {
+		if _, err := rand.Read(buf); err != nil {
+			return err
+		}
+		if _, err := f.Write(buf); err != nil {
+			return err
+		}
+	}
+	return f.Sync()
 }
 
 func getAndWaitFileState(cli *client.BackingImageManagerClient, biName, biUUID, desireState string, waitIntervalInSecond int) (bi *api.BackingImage, err error) {
