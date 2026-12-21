@@ -4,8 +4,8 @@ github.com/AppMana/forks-go-common-libs v0.0.0-20261221014822-a0cad5224274 h1:fl
 github.com/AppMana/forks-go-common-libs v0.0.0-20261221014822-a0cad5224274/go.mod h1:Jfdw0VI/E9V3O2OwZ/IE2BPOLpkvANi9oz+VSMTyv60=
 github.com/AppMana/forks-go-iscsi-helper v0.0.0-20261221014923-5dada4372b6f h1:szy/jQa892c7Kn1g5fGGZllZ4MR41DoUqzk1N5pt0MI=
 github.com/AppMana/forks-go-iscsi-helper v0.0.0-20261221014923-5dada4372b6f/go.mod h1:/0GS/6ypM/zJ2uWce6TsDau+GYCPHQ5vgQ02hvxhDGQ=
-github.com/AppMana/forks-longhorn-engine v1.13.0-dev-20260712.0.20261221015129-b48c42193c62 h1:fn6fO89kvOFHh4iSp6XxBhNW+7YJ+j8stZ+SH3MkGpI=
-github.com/AppMana/forks-longhorn-engine v1.13.0-dev-20260712.0.20261221015129-b48c42193c62/go.mod h1:Zd10kKsK6/BXckWh59UkRTIy5ULIbQxdZZ1l423+Q/s=
+github.com/AppMana/forks-longhorn-engine v1.13.0-dev-20260712.0.20261221020141-5766b66b7785 h1:LN7CLAaHAuwBSiTRpHUGk1QWwRhNhVRImbLqBHlTzdk=
+github.com/AppMana/forks-longhorn-engine v1.13.0-dev-20260712.0.20261221020141-5766b66b7785/go.mod h1:Zd10kKsK6/BXckWh59UkRTIy5ULIbQxdZZ1l423+Q/s=
 github.com/AppMana/forks-sparse-tools v0.0.0-20261221014818-9f6a42070a1c h1:rtjN6KtQ2bw5HfBhgKV3pC/KS5orzNi0OuW2pFuZUoE=
 github.com/AppMana/forks-sparse-tools v0.0.0-20261221014818-9f6a42070a1c/go.mod h1:CXt1mIfHMD5mNqX0lYX6Wq01qdAV8zZxQOwxQIkEyBQ=
 github.com/Azure/azure-sdk-for-go/sdk/azcore v1.23.3 h1:qgnWTiWs1G7AqcKZegFvkJD1bmXJcaDU3uC0ELSgZ5U=

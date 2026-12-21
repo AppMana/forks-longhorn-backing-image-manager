@@ -396,7 +396,7 @@ github.com/longhorn/go-iscsi-helper/iscsidev
 github.com/longhorn/go-iscsi-helper/longhorndev
 github.com/longhorn/go-iscsi-helper/types
 github.com/longhorn/go-iscsi-helper/util
-# github.com/longhorn/longhorn-engine v1.13.0 => github.com/AppMana/forks-longhorn-engine v1.13.0-dev-20260712.0.20261221015129-b48c42193c62
+# github.com/longhorn/longhorn-engine v1.13.0 => github.com/AppMana/forks-longhorn-engine v1.13.0-dev-20260712.0.20261221020141-5766b66b7785
 ## explicit; go 1.26.0
 github.com/longhorn/longhorn-engine/pkg/interceptor
 github.com/longhorn/longhorn-engine/pkg/namedpipe
@@ -675,4 +675,4 @@ sigs.k8s.io/json/internal/golang/encoding/json
 # github.com/longhorn/sparse-tools => github.com/AppMana/forks-sparse-tools v0.0.0-20261221014818-9f6a42070a1c
 # github.com/longhorn/go-iscsi-helper => github.com/AppMana/forks-go-iscsi-helper v0.0.0-20261221014923-5dada4372b6f
 # github.com/longhorn/backupstore => github.com/AppMana/forks-backupstore v0.0.0-20261221014921-78fd1a6dd3af
-# github.com/longhorn/longhorn-engine => github.com/AppMana/forks-longhorn-engine v1.13.0-dev-20260712.0.20261221015129-b48c42193c62
+# github.com/longhorn/longhorn-engine => github.com/AppMana/forks-longhorn-engine v1.13.0-dev-20260712.0.20261221020141-5766b66b7785
